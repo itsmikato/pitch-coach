@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "TakeAnalysis.h"
+#include "MikatoLook.h"
 
 class PitchCoachEditor : public juce::AudioProcessorEditor,
                          private juce::Timer
@@ -18,7 +19,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
-    void updateNow() { timerCallback(); }   // for offline snapshots
+    void updateNow() { splash.finish(); timerCallback(); }   // for offline snapshots
 
 private:
     struct Stats
@@ -41,6 +42,8 @@ private:
     juce::Rectangle<float> headerArea() const;
 
     PitchCoachProcessor& coach;
+    mikato::Look look;                  // the look shared with Symbios
+    mikato::Splash splash { "Pitch Coach", mikato::drawPitchCoachMark };   // the name and the mark, while it opens
 
     juce::ComboBox rootBox, scaleBox;
     juce::Slider refSlider;

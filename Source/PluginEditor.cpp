@@ -5,10 +5,11 @@
 
 namespace
 {
-    const juce::Colour bg (0xff15131c), panel (0xff1f1c29), card (0xff26222f), grid (0xff2f2a3d),
-                       text (0xfff1edf9), dim (0xff9a94ae), whiteKey (0xffd9d5e3), blackKey (0xff4a4458);
+    // the ground, panels and type of the look shared with Symbios; the keyboard's greys are this plugin's own
+    const juce::Colour bg = mikato::ground, panel = mikato::well, card = mikato::panel, grid = mikato::line,
+                       text = mikato::text, dim = mikato::dim, whiteKey (0xffd6d6da), blackKey (0xff45464e);
     constexpr double timeWindowSeconds = 10.0;
-    constexpr int toolbarH = 42, headerH = 112, footerH = 30, keysW = 58;
+    constexpr int toolbarH = 44, headerH = 112, footerH = 30, keysW = 58;
 
     juce::Colour percentColour (float pct)
     {
@@ -24,6 +25,7 @@ namespace
 PitchCoachEditor::PitchCoachEditor (PitchCoachProcessor& p)
     : AudioProcessorEditor (&p), coach (p)
 {
+    setLookAndFeel (&look);
     rootBox.addItemList (Scale::noteNames(), 1);
     scaleBox.addItemList (Scale::scaleNames(), 1);
     rootAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "root", rootBox);
@@ -36,6 +38,8 @@ PitchCoachEditor::PitchCoachEditor (PitchCoachProcessor& p)
     refLabel.setText ("A4", juce::dontSendNotification);
     refLabel.setJustificationType (juce::Justification::centredRight);
     refLabel.setColour (juce::Label::textColourId, dim);
+    refLabel.setFont (mikato::font (13.0f));
+    refSlider.setColour (juce::Slider::trackColourId, mikato::teal);
 
     guideButton.onClick = [this] { chooseGuide(); };
     clearButton.onClick = [this] { coach.clearHistory(); points.clear(); current.clear(); analysis = {}; stats = {}; repaint(); };
@@ -43,14 +47,19 @@ PitchCoachEditor::PitchCoachEditor (PitchCoachProcessor& p)
 
     for (auto* c : std::initializer_list<juce::Component*> { &rootBox, &scaleBox, &refSlider, &refLabel, &guideButton, &clearButton, &previousToggle })
         addAndMakeVisible (c);
+    addAndMakeVisible (splash);      // above everything, until it has faded
 
     setResizable (true, true);
     setResizeLimits (760, 460, 2400, 1400);
     setSize (1040, 620);
+    sendLookAndFeelChange();     // the controls made above take the look's colours and type
     startTimerHz (30);
 }
 
-PitchCoachEditor::~PitchCoachEditor() = default;
+PitchCoachEditor::~PitchCoachEditor()
+{
+    setLookAndFeel (nullptr);
+}
 
 void PitchCoachEditor::chooseGuide()
 {
@@ -230,12 +239,9 @@ void PitchCoachEditor::computeStats()
 void PitchCoachEditor::drawCard (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title, const juce::String& value,
                                  juce::Colour valueColour, const juce::String& sub) const
 {
-    g.setColour (card);
-    g.fillRoundedRectangle (r, 10.0f);
+    mikato::drawPanel (g, r, card);
     r = r.reduced (16.0f, 10.0f);
-    g.setColour (dim);
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText (title, r.removeFromTop (18.0f), juce::Justification::centredLeft);
+    mikato::drawPanelTitle (g, r.removeFromTop (18.0f), title, valueColour);
     g.setColour (valueColour);
     g.setFont (juce::FontOptions (36.0f, juce::Font::bold));
     g.drawText (value, r.removeFromTop (44.0f), juce::Justification::centredLeft);
@@ -265,12 +271,9 @@ void PitchCoachEditor::paint (juce::Graphics& g)
     // ---------- header: live readout + three cards
     auto header = headerArea();
     auto live = header.removeFromLeft (250.0f);
-    g.setColour (card);
-    g.fillRoundedRectangle (live, 10.0f);
+    mikato::drawPanel (g, live, card);
     live = live.reduced (16.0f, 10.0f);
-    g.setColour (dim);
-    g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-    g.drawText ("NOW", live.removeFromTop (18.0f), juce::Justification::centredLeft);
+    mikato::drawPanelTitle (g, live.removeFromTop (18.0f), "NOW", latest.midi > 0.0f ? mikato::green : dim);
     if (latest.midi > 0.0f)
     {
         int target = Scale::nearestNote (latest.midi, root, scale);
@@ -286,13 +289,14 @@ void PitchCoachEditor::paint (juce::Graphics& g)
         g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
         g.drawText (signedCents (cents) + " ct", row, juce::Justification::centredLeft);
         auto bar = live.removeFromTop (14.0f).withTrimmedTop (2.0f);
-        g.setColour (grid);
-        g.fillRoundedRectangle (bar, 4.0f);
+        g.setColour (mikato::track);
+        g.fillRoundedRectangle (bar, bar.getHeight() * 0.5f);
         g.setColour (dim);
         g.fillRect (bar.getCentreX() - 0.75f, bar.getY() - 2.0f, 1.5f, bar.getHeight() + 4.0f);
         const float x = bar.getCentreX() + juce::jlimit (-50.0f, 50.0f, cents) / 50.0f * bar.getWidth() / 2.0f;
-        g.setColour (Scale::centsColour (cents));
-        g.fillRoundedRectangle (x - 5.0f, bar.getY() - 4.0f, 10.0f, bar.getHeight() + 8.0f, 3.0f);
+        const float hr = bar.getHeight() * 0.5f + 3.0f;                 // the handle, as on a knob
+        g.setColour (mikato::handle (Scale::centsColour (cents)));
+        g.fillEllipse (x - hr, bar.getCentreY() - hr, hr * 2.0f, hr * 2.0f);
     }
     else
     {
@@ -334,7 +338,7 @@ void PitchCoachEditor::paint (juce::Graphics& g)
     // ---------- graph background, keyboard, lanes
     const auto ga = graphArea();
     g.setColour (panel);
-    g.fillRoundedRectangle (ga.withTrimmedLeft (-(float) keysW).expanded (2.0f), 10.0f);
+    g.fillRoundedRectangle (ga.withTrimmedLeft (-(float) keysW).expanded (2.0f), mikato::corner);
     g.saveState();
     g.reduceClipRegion (ga.withTrimmedLeft (-(float) keysW).toNearestInt());
 
@@ -517,18 +521,19 @@ void PitchCoachEditor::paint (juce::Graphics& g)
 
 void PitchCoachEditor::resized()
 {
-    auto bar = getLocalBounds().removeFromTop (toolbarH).reduced (10, 7);
-    rootBox.setBounds (bar.removeFromLeft (70));
+    auto bar = getLocalBounds().removeFromTop (toolbarH).reduced (10, 9);
+    splash.setBounds (getLocalBounds());
+    rootBox.setBounds (bar.removeFromLeft (64));
     bar.removeFromLeft (8);
-    scaleBox.setBounds (bar.removeFromLeft (200));
+    scaleBox.setBounds (bar.removeFromLeft (180));
     bar.removeFromLeft (8);
-    refLabel.setBounds (bar.removeFromLeft (30));
-    refSlider.setBounds (bar.removeFromLeft (190));
+    refLabel.setBounds (bar.removeFromLeft (26));
+    refSlider.setBounds (bar.removeFromLeft (170));
     clearButton.setBounds (bar.removeFromRight (70));
     bar.removeFromRight (8);
-    previousToggle.setBounds (bar.removeFromRight (130));
+    previousToggle.setBounds (bar.removeFromRight (118));
     bar.removeFromRight (8);
-    guideButton.setBounds (bar.removeFromRight (juce::jmin (260, juce::jmax (140, bar.getWidth() - 10))));
+    guideButton.setBounds (bar.removeFromRight (juce::jmin (260, juce::jmax (120, bar.getWidth() - 10))));
 }
 
 void PitchCoachEditor::mouseDown (const juce::MouseEvent&)
